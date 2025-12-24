@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>LifeLink - Komuta Merkezi</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css" />
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body { margin: 0; padding: 0; font-family: 'Roboto', sans-serif; display: flex; height: 100vh; overflow: hidden; }
+        
+        /* SOL PANEL */
+        #panel {
+            width: 350px;
+            background-color: #1a1a1a;
+            color: white;
+            padding: 20px;
+            overflow-y: auto;
+            box-shadow: 2px 0 5px rgba(0,0,0,0.5);
+            z-index: 1000;
+            display: block;
+        }
+
+        /* MOBİL AYARLARI */
+        @media (max-width: 768px) {
+            #panel { display: none !important; }
+            #harita { width: 100%; }
+            
+            /* Mobilde GPS butonu biraz daha yukarıda olsun */
+            .gps-buton { bottom: 30px !important; right: 20px !important; }
+        }
+        
+        /* GPS KONUM BUTONU (YENİ) */
+        .gps-buton {
+            position: absolute;
+            bottom: 20px;
+            right: 30px;
+            width: 60px;
+            height: 60px;
+            background-color: white;
+            border-radius: 50%;
+            box-shadow: 0 0 10px rgba(0,0,0,0.4);
+            z-index: 9999;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 30px;
+            cursor: pointer;
+            border: 2px solid #007bff;
+            color: #007bff;
+            transition: all 0.2s;
+        }
+        .gps-buton:active { transform: scale(0.9); background-color: #f0f0f0; }
+
+        .logo { font-size: 24px; font-weight: bold; letter-spacing: 2px; margin-bottom: 20px; display: block; color: white; text-decoration: none;}
+        #liste-acil { border-bottom: 2px solid #444; padding-bottom: 10px; margin-bottom: 10px; min-height: 5px; }
+
+        .ihbar-kutu {
+            background-color: #2d2d2d;
+            border-left: 5px solid #888;
+            padding: 15px; margin-bottom: 15px; border-radius: 4px; font-size: 14px;
+            position: relative; transition: all 0.3s ease; display: flex; align-items: flex-start;
+        }
+        .ihbar-kutu.kritik {
+            background-color: #3e2020; box-shadow: 0 0 10px rgba(255, 0, 0, 0.2); animation: yanSon 2s infinite alternate;
+        }
+
+        .aktif-ok { display: none; color: #00ff00; font-size: 24px; margin-right: 10px; font-weight: bold; animation: okHareketi 1s infinite alternate; }
+        .kutu-icerik { width: 100%; }
+
+        @keyframes okHareketi { from { transform: translateX(0); } to { transform: translateX(5px); } }
+        @keyframes yanSon { from { border-left-color: #ff0000; } to { border-left-color: #800000; } }
+        
+        .btn-grup { display: flex; gap: 5px; margin-top: 10px; }
+        .btn { border: none; padding: 8px; border-radius: 3px; cursor: pointer; color: white; font-weight: bold; flex: 1; }
+        .btn-git { background-color: #007bff; }
+        .btn-sil { background-color: #28a745; }
+        .zaman-damgasi { color: #888; font-size: 12px; float: right; }
+
+        #harita { flex-grow: 1; height: 100%; }
+        
+        .popup-container { width: 260px; text-align: center; }
+        .popup-baslik { margin: 0 0 10px 0; font-size: 16px; font-weight: bold; color: #333; border-bottom: 2px solid #eee; padding-bottom: 5px; }
+
+        .btn-secim {
+            display: block; width: 100%; padding: 15px; margin: 8px 0; border: none; border-radius: 6px;
+            color: white; font-size: 16px; font-weight: bold; cursor: pointer; transition: transform 0.1s;
+            text-align: left; padding-left: 20px;
+        }
+        .btn-secim:active { transform: scale(0.95); } .btn-secim:hover { opacity: 0.9; }
+        .kirmizi { background-color: #ff4444; box-shadow: 0 3px 0 #cc0000; }
+        .mavi { background-color: #007bff; box-shadow: 0 3px 0 #0056b3; }
+        .turuncu { background-color: #ff9800; box-shadow: 0 3px 0 #e68900; }
+    </style>
+</head>
+<body>
+
+    <div id="panel">
+        <a href="#" class="logo">LIFELINK 📡</a>
+        <p style="color:#aaa; font-size:12px;">CANLI İHBAR AKIŞI</p>
+        <div id="liste-wrapper">
+            <div id="liste-acil"></div>
+            <div id="liste-normal"></div>
+        </div>
+    </div>
+
+    <div id="harita-container" style="position: relative; flex-grow: 1; height: 100%;">
+        <div id="harita"></div>
+        <div class="gps-buton" onclick="konumumuBul()" title="Konumumu Bul">📍</div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
+    <script>
+        var normalHarita = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: 'LifeLink' });
+        var uyduHarita = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Tiles &copy; Esri' });
+
+        var map = L.map('harita', { center: [39.0, 35.0], zoom: 6, layers: [normalHarita] });
+        var baseMaps = { "Sokak Haritası": normalHarita, "Uydu Görünümü": uyduHarita };
+        L.control.layers(baseMaps).addTo(map);
+        var markerListesi = {}; 
+
+        var iconKirmizi = new L.Icon({ iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-red.png', iconSize: [25, 41], iconAnchor: [12, 41], popupAnchor: [1, -34] });
+        var iconMavi = new L.Icon({ iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-blue.png', iconSize: [25, 41], iconAnchor: [12, 41], popupAnchor: [1, -34] });
+        var iconTuruncu = new L.Icon({ iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-orange.png', iconSize: [25, 41], iconAnchor: [12, 41], popupAnchor: [1, -34] });
+
+        // --- GPS KONUM BULMA FONKSİYONU (YENİ) ---
+        function konumumuBul() {
+            // Tarayıcıdan konum iste
+            map.locate({setView: true, maxZoom: 16});
+        }
+
+        // Konum Bulunduğunda Çalışır
+        map.on('locationfound', function(e) {
+            var radius = e.accuracy / 2;
+            
+            // Eğer daha önce konum işareti varsa sil
+            if(window.mevcutKonumMarker) {
+                map.removeLayer(window.mevcutKonumMarker);
+                map.removeLayer(window.mevcutKonumDaire);
+            }
+
+            // Mavi bir daire ve nokta ekle
+            window.mevcutKonumMarker = L.marker(e.latlng).addTo(map)
+                .bindPopup("Şu an buradasınız! İhbar bırakmak için tıklayın.").openPopup();
+            
+            window.mevcutKonumDaire = L.circle(e.latlng, radius).addTo(map);
+        });
+
+        // Konum Hatası Olursa (İzin verilmezse)
+        map.on('locationerror', function(e) {
+            alert("Konumunuza erişilemedi. Lütfen telefonunuzun GPS ayarını açın ve siteye izin verin.");
+        });
+        // ---------------------------------------------
+
+        function stilSec(tur) {
+            if (tur === 'acil') return { icon: iconKirmizi, renk: '#ff0000', yazi: '🚨 ACİL KURTARMA' };
+            if (tur === 'gida') return { icon: iconMavi, renk: '#2a81cb', yazi: '💧 GIDA / SU' };
+            if (tur === 'isinma') return { icon: iconTuruncu, renk: '#ff9800', yazi: '⛺ BARINMA / ÇADIR' };
+            return { icon: iconMavi, renk: '#2a81cb', yazi: 'YARDIM' };
+        }
+
+        function olayaGit(id, lat, lng) {
+            var tumOklar = document.querySelectorAll('.aktif-ok'); tumOklar.forEach(ok => ok.style.display = 'none');
+            var aktifOk = document.getElementById('ok-' + id); if(aktifOk) aktifOk.style.display = 'block';
+
+            map.flyTo([lat, lng], 18, { animate: true, duration: 2 });
+            map.removeLayer(normalHarita); map.addLayer(uyduHarita);
+            document.querySelector('.leaflet-control-layers-selector[next-layer-index="1"]').checked = true;
+        }
+
+        function ekranaYansit(id, lat, lng, zaman, tur) {
+            var stil = stilSec(tur);
+            var hedefListe = (tur === 'acil') ? document.getElementById('liste-acil') : document.getElementById('liste-normal');
+            var ekstraClass = (tur === 'acil') ? " kritik" : "";
+            if (!hedefListe) return; 
+
+            var kutu = document.createElement('div');
+            kutu.className = 'ihbar-kutu' + ekstraClass;
+            kutu.id = 'kutu-' + id;
+            kutu.style.borderLeftColor = stil.renk;
+
+            kutu.innerHTML = `
+                <div id="ok-${id}" class="aktif-ok">➤</div>
+                <div class="kutu-icerik">
+                    <span class="zaman-damgasi">🕒 ${zaman}</span>
+                    <strong style="color:${stil.renk}">${stil.yazi}</strong><br>
+                    <div style="margin-top:5px; color:#ccc;">Konum: ${lat.toFixed(4)}, ${lng.toFixed(4)}</div>
+                    <div class="btn-grup">
+                        <button onclick="olayaGit(${id}, ${lat}, ${lng})" class="btn btn-git">📍 GİT</button>
+                        <button onclick="ihbariCoz(${id})" class="btn btn-sil">✅ ÇÖZÜLDÜ</button>
+                    </div>
+                </div>
+            `;
+            hedefListe.insertBefore(kutu, hedefListe.firstChild);
+            
+            var marker = L.marker([lat, lng], {icon: stil.icon}).addTo(map).bindPopup(`<b>${stil.yazi}</b><br>Saat: ${zaman}`);
+            markerListesi[id] = marker;
+        }
+
+        function ihbariCoz(id) {
+            if(!confirm('Çözüldü olarak işaretlensin mi?')) return;
+            fetch('/sil/' + id, { method: 'POST' }).then(res => res.json()).then(data => {
+                var kutu = document.getElementById('kutu-' + id);
+                if(kutu) kutu.remove();
+                if(markerListesi[id]) { map.removeLayer(markerListesi[id]); delete markerListesi[id]; }
+                map.flyTo([39.0, 35.0], 6); map.removeLayer(uyduHarita); map.addLayer(normalHarita);
+            });
+        }
+
+        var secilenKonum = null;
+        var tempPopup = L.popup({ minWidth: 260 });
+
+        map.on('click', function(e) {
+            secilenKonum = e.latlng;
+            var formHtml = `
+                <div class="popup-container">
+                    <div class="popup-baslik">YARDIM TÜRÜ SEÇİN</div>
+                    <button onclick="ihbariGonder('acil')" class="btn-secim kirmizi">🚨 ENKAZ / ACİL</button>
+                    <button onclick="ihbariGonder('gida')" class="btn-secim mavi">💧 SU / GIDA</button>
+                    <button onclick="ihbariGonder('isinma')" class="btn-secim turuncu">⛺ BARINMA / ÇADIR</button>
+                </div>
+            `;
+            tempPopup.setLatLng(e.latlng).setContent(formHtml).openOn(map);
+        });
+
+        window.ihbariGonder = function(tur) {
+            map.closePopup();
+            fetch('/ihbar-et', {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({lat: secilenKonum.lat, lng: secilenKonum.lng, tur: tur})
+            })
+            .then(r => r.json()).then(d => ekranaYansit(d.id, secilenKonum.lat, secilenKonum.lng, d.zaman, d.tur));
+        };
+
+        fetch('/verileri-getir').then(r => r.json()).then(d => d.reverse().forEach(v => ekranaYansit(v.id, v.lat, v.lng, v.zaman, v.tur)));
+    </script>
+</body>
+</html>
